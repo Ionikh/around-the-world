@@ -3069,7 +3069,7 @@ function soundTest() {
     const vs = voices().filter(v => /^(ru|he|iw|en)/i.test(v.lang || ''));
     box.innerHTML = '';
     const h = document.createElement('div');
-    h.textContent = 'Проверка звука. speechSynthesis: ' + (ss ? 'есть' : 'нет') + '. Голосов всего: ' + voices().length + ', русских, ивритских и английских: ' + vs.length + '. audioSession: ' + (navigator.audioSession ? navigator.audioSession.type : 'нет') + '.';
+    h.textContent = 'Проверка звука (версия 19.12, 22:50). speechSynthesis: ' + (ss ? 'есть' : 'нет') + '. Голосов всего: ' + voices().length + ', русских, ивритских и английских: ' + vs.length + '. audioSession: ' + (navigator.audioSession ? navigator.audioSession.type : 'нет') + '.';
     box.appendChild(h);
     const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:10px;font-size:15px;text-align:left'; b.onclick = fn; box.appendChild(b); };
     btn('▶ По-русски, голос по умолчанию', () => say('Привет! Это проверка звука.', 'ru-RU'));
