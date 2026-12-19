@@ -2646,7 +2646,19 @@ const ico = k => k.startsWith('art:') ? `<span class="ico" aria-hidden="true">${
 
 /* ---------- sound & speech ---------- */
 let actx = null;
-const unlockAudio = () => { if (!S.sound) return; try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { } };
+// iPhone/iPad: a playing <audio> element lets sound through even in silent mode (technique of the unmute-ios-audio library)
+const SILENT_WAV = 'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+let htmlA = null, htmlOn = false;
+const unlockHtmlAudio = () => {
+  if (htmlOn) return;
+  try {
+    if (!htmlA) { htmlA = new Audio(SILENT_WAV); htmlA.setAttribute('x-webkit-airplay', 'deny'); htmlA.preload = 'auto'; htmlA.loop = true; }
+    const p = htmlA.play(); htmlOn = true;
+    if (p && p.catch) p.catch(() => { htmlOn = false; });
+  } catch (e) { htmlOn = false; }
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && htmlA) { try { htmlA.pause(); } catch (e) { } htmlOn = false; } });
+const unlockAudio = () => { unlockHtmlAudio(); if (!S.sound) return; try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { } };
 function beep(kind) {
   if (!S.sound || !actx) return;
   const seq = kind === 'ok' ? [660, 880] : kind === 'win' ? [523, 659, 784, 1047] : [300, 220];
@@ -2680,8 +2692,8 @@ function speak(txt, quiet) {
     u.lang = code; u.rate = S.lang === 'he' ? 0.85 : 0.9;
     const vs = ss.getVoices() || [], pre = S.lang === 'he' ? ['he', 'iw'] : [S.lang];
     const v = vs.find(v => (v.lang || '').replace('_', '-') === code) || vs.find(v => pre.includes((v.lang || '').slice(0, 2).toLowerCase()));
-    if (v) u.voice = v;
-    else if (vs.length) { ttsWarn('noVoice', 4000, quiet); return; }
+    // Only the language is set, so the device uses its own default voice for it: iPhone and iPad list voices that aren't downloaded and stay silent with them.
+    if (!v && vs.length) { ttsWarn('noVoice', 4000, quiet); return; }
     let started = false;
     u.onstart = () => { started = true; };
     u.onerror = e => {
@@ -3034,6 +3046,44 @@ document.addEventListener('submit', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && V.modal) { if (V.modal.k === 'item') hush(); V.modal = null; render(); } });
 
 render();
+// Sound check for grown-ups: open the game with #sound-test at the end of the address.
+function soundTest() {
+  if (document.getElementById('stest')) return;
+  const box = document.createElement('div'); box.id = 'stest';
+  box.style.cssText = 'position:fixed;inset:0;z-index:50;background:#fff;color:#111;overflow:auto;padding:16px;font:15px/1.4 system-ui,sans-serif';
+  const ss = window.speechSynthesis, log = [];
+  const add = s => { log.push(new Date().toLocaleTimeString() + ' ' + s); draw(); };
+  const say = (txt, lang, voice) => {
+    if (!ss) { add('speechSynthesis нет'); return; }
+    try {
+      if (ss.speaking || ss.pending) ss.cancel();
+      const u = new SpeechSynthesisUtterance(txt); u.lang = lang; if (voice) u.voice = voice;
+      const nm = voice ? voice.name + ' (' + voice.lang + ')' : 'по умолчанию ' + lang;
+      u.onstart = () => add('начал: ' + nm); u.onend = () => add('закончил: ' + nm);
+      u.onerror = e => add('ошибка: ' + nm + ': ' + (e && e.error));
+      ss.speak(u); add('отправлено: ' + nm + ', speaking=' + ss.speaking + ', pending=' + ss.pending);
+    } catch (e) { add('исключение: ' + e); }
+  };
+  const voices = () => { try { return ss ? ss.getVoices() : []; } catch (e) { return []; } };
+  const draw = () => {
+    const vs = voices().filter(v => /^(ru|he|iw|en)/i.test(v.lang || ''));
+    box.innerHTML = '';
+    const h = document.createElement('div');
+    h.textContent = 'Проверка звука. speechSynthesis: ' + (ss ? 'есть' : 'нет') + '. Голосов всего: ' + voices().length + ', русских, ивритских и английских: ' + vs.length + '. audioSession: ' + (navigator.audioSession ? navigator.audioSession.type : 'нет') + '.';
+    box.appendChild(h);
+    const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:10px;font-size:15px;text-align:left'; b.onclick = fn; box.appendChild(b); };
+    btn('▶ По-русски, голос по умолчанию', () => say('Привет! Это проверка звука.', 'ru-RU'));
+    btn('▶ На иврите, голос по умолчанию', () => say('שלום! זו בדיקת קול.', 'he-IL'));
+    btn('▶ По-английски, голос по умолчанию', () => say('Hello! This is a sound check.', 'en-US'));
+    vs.slice(0, 30).forEach(v => btn('▶ ' + v.name + ' (' + v.lang + (v.localService ? '' : ', сетевой') + ')', () => say(/^ru/i.test(v.lang) ? 'Привет! Это проверка звука.' : /^(he|iw)/i.test(v.lang) ? 'שלום! זו בדיקת קול.' : 'Hello! This is a sound check.', v.lang, v)));
+    btn('✕ Закрыть', () => { box.remove(); if (location.hash === '#sound-test') history.replaceState(null, '', location.pathname + location.search); });
+    const pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;font-size:13px'; pre.textContent = log.join('\n'); box.appendChild(pre);
+  };
+  document.body.appendChild(box); draw();
+  try { ss && ss.addEventListener && ss.addEventListener('voiceschanged', draw); } catch (e) { }
+}
+const checkSoundTest = () => { if (location.hash === '#sound-test') soundTest(); };
+window.addEventListener('hashchange', checkSoundTest); checkSoundTest();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (V.v === 'route') drawRoute(); });
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !/claude/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => { });
