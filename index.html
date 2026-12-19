@@ -316,7 +316,7 @@ const UI = {
   tapHint: ['Нажми на картинку — узнаешь, чем она знаменита', 'לחצו על תמונה כדי לגלות במה היא מפורסמת', 'Tap a picture to find out why it’s special'],
   gotIt: ['Понятно!', 'הבנתי!', 'Got it!'],
   noTTS: ['В этом окне озвучка недоступна. Откройте игру в браузере телефона, например в Chrome или Safari.', 'ההקראה לא זמינה בחלון הזה. פתחו את המשחק בדפדפן בטלפון, למשל Chrome או Safari.', 'Read-aloud isn’t available in this window. Open the game in your phone’s browser, such as Chrome or Safari.'],
-  ttsSilent: ['Озвучка не включилась. Проверьте громкость. Если не поможет, откройте игру в браузере телефона.', 'ההקראה לא הופעלה. בדקו את עוצמת הקול. אם זה לא עוזר, פתחו את המשחק בדפדפן בטלפון.', 'Read-aloud didn’t start. Check the volume. If that doesn’t help, open the game in your phone’s browser.'],
+  ttsSilent: ['Озвучка не включилась. Проверьте громкость и выключите беззвучный режим. Если не поможет, откройте игру в браузере.', 'ההקראה לא הופעלה. בדקו את עוצמת הקול וכבו את המצב השקט. אם זה לא עוזר, פתחו את המשחק בדפדפן.', 'Read-aloud didn’t start. Check the volume and turn off silent mode. If that doesn’t help, open the game in a browser.'],
   noVoice: ['На этом устройстве нет русского голоса для озвучки.', 'אין במכשיר הזה קול בעברית להקראה.', 'This device has no English voice for read-aloud.'],
   sndOnSay: ['Звук включён', 'הצלילים מופעלים', 'Sound is on'],
   prevI: ['Предыдущая картинка', 'התמונה הקודמת', 'Previous picture'],
@@ -1432,12 +1432,16 @@ function beep(kind) {
 }
 let ttsU = null, ttsT = 0, ttsWarned = false;
 const ttsWarn = (k, ms, quiet) => { if (quiet && ttsWarned) return; ttsWarned = true; toast(T(k), ms); };
+const setPlayback = () => { try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { } };
 const ttsOk = () => !!(window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function');
+setPlayback();
+['visibilitychange', 'pageshow'].forEach(ev => window.addEventListener(ev, () => { try { if (document.visibilityState !== 'hidden' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { } }));
 if (ttsOk()) { try { window.speechSynthesis.getVoices(); window.speechSynthesis.addEventListener && window.speechSynthesis.addEventListener('voiceschanged', () => window.speechSynthesis.getVoices()); } catch (e) { } }
 function speak(txt, quiet) {
   if (!txt) return;
   if (!ttsOk()) { ttsWarn('noTTS', 5000, quiet); return; }
   const ss = window.speechSynthesis;
+  setPlayback();
   try {
     clearTimeout(ttsT);
     if (ss.speaking || ss.pending) ss.cancel();
@@ -1450,10 +1454,14 @@ function speak(txt, quiet) {
     else if (vs.length) { ttsWarn('noVoice', 4000, quiet); return; }
     let started = false;
     u.onstart = () => { started = true; };
-    u.onerror = e => { const er = e && e.error; if (ttsU === u && er !== 'interrupted' && er !== 'canceled') ttsWarn('ttsSilent', 5000, quiet); };
+    u.onerror = e => {
+      const er = e && e.error; if (ttsU !== u || er === 'interrupted' || er === 'canceled') return;
+      if (u.voice) { try { const u2 = new SpeechSynthesisUtterance(txt); u2.lang = code; u2.rate = u.rate; u2.onstart = u.onstart; u2.onerror = () => { if (ttsU === u2) ttsWarn('ttsSilent', 5000, quiet); }; ttsU = u2; ss.speak(u2); return; } catch (x) { } }
+      ttsWarn('ttsSilent', 5000, quiet);
+    };
     ttsU = u;
     ss.speak(u);
-    ttsT = setTimeout(() => { if (ttsU === u && !started && !ss.speaking) ttsWarn('ttsSilent', 5000, quiet); }, 3000);
+    ttsT = setTimeout(() => { if ((ttsU === u || (ttsU && ttsU.onstart === u.onstart)) && !started && !ss.speaking) ttsWarn('ttsSilent', 5000, quiet); }, 3000);
   } catch (e) { ttsWarn('noTTS', 5000, quiet); }
 }
 const hush = () => { clearTimeout(ttsT); ttsU = null; try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) { } };
