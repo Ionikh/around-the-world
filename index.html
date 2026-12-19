@@ -319,6 +319,7 @@ const UI = {
   ttsSilent: ['Озвучка не включилась. Проверьте громкость и выключите беззвучный режим. Если не поможет, откройте игру в браузере.', 'ההקראה לא הופעלה. בדקו את עוצמת הקול וכבו את המצב השקט. אם זה לא עוזר, פתחו את המשחק בדפדפן.', 'Read-aloud didn’t start. Check the volume and turn off silent mode. If that doesn’t help, open the game in a browser.'],
   noVoice: ['На этом устройстве нет русского голоса для озвучки.', 'אין במכשיר הזה קול בעברית להקראה.', 'This device has no English voice for read-aloud.'],
   sndOnSay: ['Звук включён', 'הצלילים מופעלים', 'Sound is on'],
+  silentHint: ['Не слышно голоса? Выключите беззвучный режим на телефоне.', 'לא שומעים את הקול? כבו את המצב השקט בטלפון.', 'Can’t hear the voice? Turn off silent mode on your phone.'],
   prevI: ['Предыдущая картинка', 'התמונה הקודמת', 'Previous picture'],
   nextI: ['Следующая картинка', 'התמונה הבאה', 'Next picture'],
   prevF: ['Предыдущий факт', 'העובדה הקודמת', 'Previous fact'],
@@ -2675,6 +2676,8 @@ function beep(kind) {
 let ttsU = null, ttsT = 0, ttsWarned = false;
 const ttsWarn = (k, ms, quiet) => { if (quiet && ttsWarned) return; ttsWarned = true; toast(T(k), ms); };
 const setPlayback = () => { try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { } };
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let silentShown = false;
 const ttsOk = () => !!(window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function');
 setPlayback();
 ['visibilitychange', 'pageshow'].forEach(ev => window.addEventListener(ev, () => { try { if (document.visibilityState !== 'hidden' && window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { } }));
@@ -2697,7 +2700,7 @@ function speak(txt, quiet) {
     let started = false;
     u.onstart = () => { started = true; };
     u.onerror = e => {
-      const er = e && e.error; if (ttsU !== u || er === 'interrupted' || er === 'canceled') return;
+      const er = e && e.error; if (ttsU !== u) return; if (er === 'interrupted' || er === 'canceled') { if (IOS) ttsWarn('silentHint', 5000, quiet); return; }
       if (u.voice) { try { const u2 = new SpeechSynthesisUtterance(txt); u2.lang = code; u2.rate = u.rate; u2.onstart = u.onstart; u2.onerror = () => { if (ttsU === u2) ttsWarn('ttsSilent', 5000, quiet); }; ttsU = u2; ss.speak(u2); return; } catch (x) { } }
       ttsWarn('ttsSilent', 5000, quiet);
     };
@@ -2991,7 +2994,7 @@ const A = {
   exitQuiz: () => go('country', { id: V.q.cid, fact: 0 }),
   pick: x => { S.cur = x; save(); go('world'); },
   toggleEdit: () => { V.edit = !V.edit; render(); },
-  sound: () => { S.sound = !S.sound; save(); hush(); if (S.sound) { unlockAudio(); beep('ok'); speak(T('sndOnSay')); } render(); },
+  sound: () => { S.sound = !S.sound; save(); hush(); if (S.sound) { unlockAudio(); beep('ok'); speak(T('sndOnSay')); if (IOS && !silentShown) { silentShown = true; setTimeout(() => toast(T('silentHint'), 4500), 1500); } } render(); },
   addP: () => { V.modal = { k: 'form', name: '', av: AVATARS[S.profiles.length % AVATARS.length] }; render(); const i = $('#pn'); if (i) i.focus(); },
   editP: x => { const p = S.profiles.find(q => q.id === x); V.modal = { k: 'form', id: x, name: p.name, av: p.av }; render(); },
   delP: x => { if (S.profiles.length < 2) { toast(T('lastOne')); return; } V.modal = { k: 'del', id: x }; render(); },
